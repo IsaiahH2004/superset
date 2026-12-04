@@ -25,7 +25,6 @@ import {
   normalizeOrderBy,
   PostProcessingPivot,
   QueryFormData,
-  removeDuplicates,
 } from '@superset-ui/core';
 import {
   contributionOperator,
@@ -41,7 +40,6 @@ import {
   timeComparePivotOperator,
   timeCompareOperator,
 } from '@superset-ui/chart-controls';
-import { getTooltipOnlyMetrics } from '../utils/tooltip';
 
 export default function buildQuery(formData: QueryFormData) {
   const { groupby } = formData;
@@ -75,31 +73,13 @@ export default function buildQuery(formData: QueryFormData) {
     const extra_metrics = extractExtraMetrics(formData).filter(
       metric => !queriedMetricLabels.has(getMetricLabel(metric)),
     );
-    // metrics picked for the tooltip only: shown in the tooltip but never
-    // drawn, skipping any that are already plotted
-    const tooltip_only_metrics = getTooltipOnlyMetrics({
-      plottedMetrics: baseQueryObject.metrics || [],
-      tooltipMetrics: formData.tooltip_metrics,
-    });
-
-    // Only the pivot sees the tooltip-only metrics, so their columns (and,
-    // with time comparison, their time-shifted columns) reach the chart.
-    // Rolling, comparison and rename keep using the plotted metrics, so
-    // tooltip-only values stay raw and the plotted series keep their names.
-    // This includes a tooltip metric that is also the sort-only metric, which
-    // still needs its time-shifted columns that the time comparison pivot
-    // otherwise drops for the sort-only metric.
-    const pivotQueryObject = {
-      ...baseQueryObject,
-      metrics: [...(baseQueryObject.metrics || []), ...tooltip_only_metrics],
-    };
 
     const pivotOperatorInRuntime: PostProcessingPivot = isTimeComparison(
       formData,
       baseQueryObject,
     )
-      ? timeComparePivotOperator(formData, pivotQueryObject)
-      : pivotOperator(formData, pivotQueryObject);
+      ? timeComparePivotOperator(formData, baseQueryObject)
+      : pivotOperator(formData, baseQueryObject);
 
     const columns = [
       ...(isXAxisSet(formData) ? ensureIsArray(getXAxisColumn(formData)) : []),
@@ -118,15 +98,7 @@ export default function buildQuery(formData: QueryFormData) {
     return [
       {
         ...baseQueryObject,
-        // a tooltip metric that is also the sort-only metric is queried once
-        metrics: removeDuplicates(
-          [
-            ...(baseQueryObject.metrics || []),
-            ...extra_metrics,
-            ...tooltip_only_metrics,
-          ],
-          getMetricLabel,
-        ),
+        metrics: [...(baseQueryObject.metrics || []), ...extra_metrics],
         columns,
         series_columns: groupby,
         ...(isXAxisSet(formData) ? {} : { is_timeseries: true }),
